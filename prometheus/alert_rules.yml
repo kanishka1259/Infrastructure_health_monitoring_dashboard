@@ -1,0 +1,114 @@
+groups:
+  - name: infrastructure_availability
+    interval: 15s
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.instance }} is down"
+          description: "Prometheus scrape target {{ $labels.job }} ({{ $labels.instance }}) has been unreachable for more than 1 minute."
+
+  - name: infrastructure_cpu_alerts
+    interval: 15s
+    rules:
+      - alert: HighCPUUsage
+        expr: (100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[2m])) * 100)) > 75
+        for: 2m
+        labels:
+          severity: warning
+          metric: cpu_percent
+        annotations:
+          summary: "High CPU utilization on {{ $labels.instance }}"
+          description: "CPU utilization has exceeded 75% (current: {{ printf \"%.1f\" $value }}%) for more than 2 minutes."
+
+      - alert: CriticalCPUUsage
+        expr: (100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[2m])) * 100)) > 90
+        for: 1m
+        labels:
+          severity: critical
+          metric: cpu_percent
+        annotations:
+          summary: "Critical CPU utilization on {{ $labels.instance }}"
+          description: "CPU utilization has exceeded 90% (current: {{ printf \"%.1f\" $value }}%) for more than 1 minute."
+
+      - alert: HighSystemLoad
+        expr: (node_load1 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"})) > 1.5
+        for: 3m
+        labels:
+          severity: warning
+          metric: load_per_cpu
+        annotations:
+          summary: "High normalized system load on {{ $labels.instance }}"
+          description: "1-minute load average per CPU core is {{ printf \"%.2f\" $value }} (> 1.5) for 3 minutes."
+
+  - name: infrastructure_memory_alerts
+    interval: 15s
+    rules:
+      - alert: HighMemoryUsage
+        expr: ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) > 80
+        for: 2m
+        labels:
+          severity: warning
+          metric: memory_percent
+        annotations:
+          summary: "High memory consumption on {{ $labels.instance }}"
+          description: "Memory utilization is {{ printf \"%.1f\" $value }}% (> 80%) for more than 2 minutes."
+
+      - alert: CriticalMemoryUsage
+        expr: ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) > 92
+        for: 1m
+        labels:
+          severity: critical
+          metric: memory_percent
+        annotations:
+          summary: "Critical memory consumption on {{ $labels.instance }}"
+          description: "Memory utilization is {{ printf \"%.1f\" $value }}% (> 92%) for more than 1 minute."
+
+  - name: infrastructure_disk_alerts
+    interval: 30s
+    rules:
+      - alert: HighDiskUsage
+        expr: ((1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"})) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+          metric: disk_percent
+        annotations:
+          summary: "High disk usage on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem {{ $labels.mountpoint }} is {{ printf \"%.1f\" $value }}% full (> 80%)."
+
+      - alert: CriticalDiskUsage
+        expr: ((1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"})) * 100) > 90
+        for: 2m
+        labels:
+          severity: critical
+          metric: disk_percent
+        annotations:
+          summary: "Critical disk usage on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem {{ $labels.mountpoint }} is {{ printf \"%.1f\" $value }}% full (> 90%)."
+
+  - name: infrastructure_health_score_alerts
+    interval: 15s
+    rules:
+      - alert: SystemHealthDegraded
+        expr: infra_system_health_score < 70
+        for: 2m
+        labels:
+          severity: warning
+          metric: health_score
+        annotations:
+          summary: "System health degraded ({{ printf \"%.1f\" $value }}/100)"
+          description: "Composite infrastructure health score dropped below 70 for more than 2 minutes."
+
+      - alert: SystemHealthCritical
+        expr: infra_system_health_score < 40
+        for: 1m
+        labels:
+          severity: critical
+          metric: health_score
+        annotations:
+          summary: "System health critical ({{ printf \"%.1f\" $value }}/100)"
+          description: "Composite infrastructure health score dropped below 40 for more than 1 minute."

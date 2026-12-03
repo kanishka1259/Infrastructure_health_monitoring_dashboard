@@ -1,0 +1,32 @@
+# Infrastructure Health Monitoring Threshold Configuration
+# Values can be overridden via environment variables (e.g. CPU_WARNING_THRESHOLD=75)
+
+scrape_interval_seconds: 5
+history_size: 120
+alert_cooldown_seconds: 60
+
+thresholds:
+  cpu_percent:
+    warning: 75.0
+    critical: 90.0
+  memory_percent:
+    warning: 80.0
+    critical: 92.0
+  disk_percent:
+    warning: 80.0
+    critical: 90.0
+  swap_percent:
+    warning: 60.0
+    critical: 85.0
+  load_per_cpu:
+    warning: 1.5
+    critical: 2.5
+
+health_weights:
+  cpu: 0.35
+  memory: 0.35
+  disk: 0.20
+  load: 0.10
+
+# Optional webhook URL to push local threshold alerts (e.g. Slack / PagerDuty / custom receiver)
+webhook_url: ""

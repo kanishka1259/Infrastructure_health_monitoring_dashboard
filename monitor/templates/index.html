@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Infrastructure Health Monitoring Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --healthy: #22c55e;
+      --warning: #f59e0b;
+      --critical: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .links a {
+      color: var(--accent);
+      text-decoration: none;
+      margin-left: 16px;
+      font-size: 0.9rem;
+    }
+    .links a:hover { text-decoration: underline; }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+    }
+    .badge.healthy { background: rgba(34,197,94,0.18); color: var(--healthy); }
+    .badge.degraded, .badge.warning { background: rgba(245,158,11,0.18); color: var(--warning); }
+    .badge.critical { background: rgba(239,68,68,0.18); color: var(--critical); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 8px 0;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .value { font-size: 2rem; font-weight: 700; margin-bottom: 10px; }
+    .bar-bg {
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.35s ease, background 0.35s ease;
+    }
+    .subtext { margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+    .empty { color: var(--muted); padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Infrastructure Health Monitoring Dashboard</h1>
+      <div class="meta" id="host-meta">Loading host telemetry...</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="status-badge" class="badge healthy">HEALTHY</span>
+      <div class="links">
+        <a href="/metrics" target="_blank">/metrics</a>
+        <a href="/health" target="_blank">/health</a>
+        <a href="http://localhost:9090" target="_blank">Prometheus</a>
+        <a href="http://localhost:3000" target="_blank">Grafana</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="card">
+      <h2>Health Score</h2>
+      <div class="value" id="health-score">--</div>
+      <div class="bar-bg"><div class="bar-fill" id="health-bar"></div></div>
+      <div class="subtext" id="uptime-text">Uptime: --</div>
+    </div>
+    <div class="card">
+      <h2>CPU Utilization</h2>
+      <div class="value" id="cpu-val">--%</div>
+      <div class="bar-bg"><div class="bar-fill" id="cpu-bar"></div></div>
+      <div class="subtext" id="cpu-sub">Cores: -- | Load 1m: --</div>
+    </div>
+    <div class="card">
+      <h2>Memory Consumption</h2>
+      <div class="value" id="mem-val">--%</div>
+      <div class="bar-bg"><div class="bar-fill" id="mem-bar"></div></div>
+      <div class="subtext" id="mem-sub">-- / -- GB</div>
+    </div>
+    <div class="card">
+      <h2>Disk Usage</h2>
+      <div class="value" id="disk-val">--%</div>
+      <div class="bar-bg"><div class="bar-fill" id="disk-bar"></div></div>
+      <div class="subtext" id="disk-sub">Primary mount</div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:24px;">
+    <h2>Active Threshold Alerts</h2>
+    <div id="alerts-container" class="empty">No active alerts.</div>
+  </section>
+
+  <section class="card">
+    <h2>Mounted Filesystems</h2>
+    <table>
+      <thead>
+        <tr><th>Mountpoint</th><th>Device</th><th>Type</th><th>Used</th><th>Total</th><th>Usage</th></tr>
+      </thead>
+      <tbody id="disks-body"></tbody>
+    </table>
+  </section>
+
+  <script>
+    function fmtBytes(bytes) {
+      const gb = bytes / (1024 ** 3);
+      return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(bytes / (1024 ** 2)).toFixed(0)} MB`;
+    }
+    function fmtUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return `${d}d ${h}h ${m}m`;
+    }
+    function colorForUsage(pct, warn, crit) {
+      if (pct >= crit) return "var(--critical)";
+      if (pct >= warn) return "var(--warning)";
+      return "var(--healthy)";
+    }
+    function colorForHealth(score) {
+      if (score < 40) return "var(--critical)";
+      if (score < 70) return "var(--warning)";
+      return "var(--healthy)";
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch("/api/metrics");
+        const data = await res.json();
+        const c = data.current;
+        const t = data.thresholds;
+
+        document.getElementById("host-meta").textContent =
+          `${c.hostname} • ${c.platform} • Updated ${new Date(c.timestamp).toLocaleTimeString()}`;
+
+        const badge = document.getElementById("status-badge");
+        badge.textContent = c.health_status.toUpperCase();
+        badge.className = `badge ${c.health_status}`;
+
+        document.getElementById("health-score").textContent = `${c.health_score.toFixed(1)} / 100`;
+        const hBar = document.getElementById("health-bar");
+        hBar.style.width = `${c.health_score}%`;
+        hBar.style.background = colorForHealth(c.health_score);
+        document.getElementById("uptime-text").textContent = `Uptime: ${fmtUptime(c.uptime_seconds)}`;
+
+        document.getElementById("cpu-val").textContent = `${c.cpu_percent.toFixed(1)}%`;
+        const cpuBar = document.getElementById("cpu-bar");
+        cpuBar.style.width = `${Math.min(100, c.cpu_percent)}%`;
+        cpuBar.style.background = colorForUsage(c.cpu_percent, t.cpu_percent.warning, t.cpu_percent.critical);
+        document.getElementById("cpu-sub").textContent =
+          `Cores: ${c.cpu_count} | Load: ${c.load_avg_1m} / ${c.load_avg_5m} / ${c.load_avg_15m}`;
+
+        document.getElementById("mem-val").textContent = `${c.memory_percent.toFixed(1)}%`;
+        const memBar = document.getElementById("mem-bar");
+        memBar.style.width = `${Math.min(100, c.memory_percent)}%`;
+        memBar.style.background = colorForUsage(c.memory_percent, t.memory_percent.warning, t.memory_percent.critical);
+        document.getElementById("mem-sub").textContent =
+          `${fmtBytes(c.memory_used_bytes)} / ${fmtBytes(c.memory_total_bytes)} (Swap: ${c.swap_percent.toFixed(1)}%)`;
+
+        document.getElementById("disk-val").textContent = `${c.primary_disk_percent.toFixed(1)}%`;
+        const diskBar = document.getElementById("disk-bar");
+        diskBar.style.width = `${Math.min(100, c.primary_disk_percent)}%`;
+        diskBar.style.background = colorForUsage(c.primary_disk_percent, t.disk_percent.warning, t.disk_percent.critical);
+        document.getElementById("disk-sub").textContent =
+          `${c.disks.length} monitored filesystem(s)`;
+
+        const alertsEl = document.getElementById("alerts-container");
+        if (!c.active_alerts || c.active_alerts.length === 0) {
+          alertsEl.innerHTML = '<div class="empty">All infrastructure metrics are within healthy thresholds.</div>';
+        } else {
+          alertsEl.innerHTML = `<table><thead><tr><th>Severity</th><th>Alert</th><th>Message</th></tr></thead><tbody>` +
+            c.active_alerts.map(a =>
+              `<tr><td><span class="badge ${a.severity}">${a.severity}</span></td><td>${a.name}</td><td>${a.message}</td></tr>`
+            ).join("") + `</tbody></table>`;
+        }
+
+        const tbody = document.getElementById("disks-body");
+        tbody.innerHTML = c.disks.map(d =>
+          `<tr><td>${d.mountpoint}</td><td>${d.device}</td><td>${d.fstype}</td><td>${fmtBytes(d.used_bytes)}</td><td>${fmtBytes(d.total_bytes)}</td><td>${d.percent.toFixed(1)}%</td></tr>`
+        ).join("");
+      } catch (err) {
+        console.error("Failed to fetch telemetry", err);
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
